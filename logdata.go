@@ -4,39 +4,41 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 type logData struct {
 	ip         string
 	statusCode int
-	latency    string
+	latency    int
 }
 
-func (ld *logData) collectData(log string) error {
-	re := regexp.MustCompile(`/d{1, 3}./d{1, 3}./d{1, 3}./d{1, 3}`)
+var (
+	ipRe      = regexp.MustCompile(`\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}`)
+	statusRe  = regexp.MustCompile(`\s(\d{3})\s`)
+	latencyRe = regexp.MustCompile(`\d+ms`)
+)
 
-	ip := re.FindString(log)
+func (ld *logData) collectData(log string) error {
+
+	ip := ipRe.FindString(log)
 	if ip == "" {
 		return errors.New("log data: could not find ip")
 	}
 
-	re = regexp.MustCompile(`/d{1, 3}`)
-
-	statusCode := re.FindString(log)
+	statusCode := statusRe.FindString(log)
 	if statusCode == "" {
 		return errors.New("log data: could not find status code")
 	}
 
-	re = regexp.MustCompile(`\d+ms`)
-
-	latency := re.FindString(log)
-	if latency == "" {
+	latencyStr := latencyRe.FindString(log)
+	if latencyStr == "" {
 		return errors.New("log data: could not find latency")
 	}
 
 	ld.ip = ip
 	ld.statusCode, _ = strconv.Atoi(statusCode)
-	ld.latency = latency
+	ld.latency, _ = strconv.Atoi(strings.TrimSuffix(latencyStr, "ms"))
 
 	return nil
 }

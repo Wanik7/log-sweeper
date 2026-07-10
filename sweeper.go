@@ -14,10 +14,10 @@ type sweeper struct {
 }
 
 type stats struct {
-	logCount      int
-	errCount      int
-	mostActiveIps []string
-	slowestIps    []string
+	LogCount      int      `json:"log_count"`
+	ErrCount      int      `json:"err_count"`
+	MostActiveIps []string `json:"most_active_ips"`
+	SlowestIps    []string `json:"slowest_ips"`
 }
 
 type ipCounter struct {
@@ -25,34 +25,20 @@ type ipCounter struct {
 	count int
 }
 
-func (s *sweeper) parseLogs(filePath string) error {
-	logFile, err := os.Open(filePath)
-	if err != nil {
-		return fmt.Errorf("could not open log file: %v", err)
-	}
-
-	defer func() {
-		if err = logFile.Close(); err != nil {
-			err = fmt.Errorf("could not close log file: %v", err)
-		}
-	}()
-
-	reader := bufio.NewReader(logFile)
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			return fmt.Errorf("could not read line from log file: %v", err)
-		}
-
+func (s *sweeper) parseLogs(reader io.Reader) error {
+	scanner := bufio.NewScanner(reader)
+	for scanner.Scan() {
+		line := scanner.Text()
 		var data logData
-		err = data.collectData(line)
+		err := data.collectData(line)
 		if err != nil {
 			return fmt.Errorf("could not parse log line: %v", err)
 		}
 		s.logs = append(s.logs, data)
+	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("error while reading logs: %v", err)
 	}
 
 	return nil
@@ -107,10 +93,10 @@ func (s *sweeper) collectStats() (stats, error) {
 	}
 
 	return stats{
-		logCount:      counter,
-		errCount:      countErrors,
-		mostActiveIps: mostActiveIps,
-		slowestIps:    slowestIps,
+		LogCount:      counter,
+		ErrCount:      countErrors,
+		MostActiveIps: mostActiveIps,
+		SlowestIps:    slowestIps,
 	}, nil
 }
 
