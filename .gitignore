@@ -1,0 +1,6 @@
+*.prof
+*.exe
+*.bat
+
+.idea/*
+.vscode/*

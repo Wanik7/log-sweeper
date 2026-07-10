@@ -2,16 +2,15 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"slices"
 )
 
-type sweeper struct {
-	logs []logData
-}
+type sweeper struct{}
 
 type stats struct {
 	LogCount      int      `json:"log_count"`
@@ -25,16 +24,12 @@ type ipCounter struct {
 	count int
 }
 
-func (s *sweeper) parseLogs(reader io.Reader) error {
+func (s *sweeper) parseLogs(reader io.Reader, logLinesCh chan<- string) error {
+	defer close(logLinesCh)
+
 	scanner := bufio.NewScanner(reader)
 	for scanner.Scan() {
-		line := scanner.Text()
-		var data logData
-		err := data.collectData(line)
-		if err != nil {
-			return fmt.Errorf("could not parse log line: %v", err)
-		}
-		s.logs = append(s.logs, data)
+		logLinesCh <- scanner.Text()
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -44,32 +39,36 @@ func (s *sweeper) parseLogs(reader io.Reader) error {
 	return nil
 }
 
-func (s *sweeper) collectStats() (stats, error) {
+func (s *sweeper) collectStats(linesCh <-chan string) (stats, error) {
 	countErrors := 0
 	counter := 0
 	freqMap := make(map[string]int)
 	topSlowest := make([]logData, 0, 3)
 
-	for _, log := range s.logs {
-		counter++
-		if log.statusCode >= 400 {
-			countErrors++
+	for line := range linesCh {
+		var data logData
+		if err := data.collectData(line); err != nil {
+			continue
 		}
 
-		if log.ip != "" {
-			freqMap[log.ip]++
+		counter++
+		if data.statusCode >= 400 {
+			countErrors++
+		}
+		if data.ip != "" {
+			freqMap[data.ip]++
 		}
 
 		if len(topSlowest) < 3 {
-			topSlowest = append(topSlowest, log)
-			sort.Slice(topSlowest, func(i, j int) bool {
-				return topSlowest[i].latency > topSlowest[j].latency
-			})
-		} else if log.latency > topSlowest[2].latency {
-			topSlowest[2] = log
-			sort.Slice(topSlowest, func(i, j int) bool {
-				return topSlowest[i].latency > topSlowest[j].latency
-			})
+			topSlowest = append(topSlowest, data)
+		} else if data.latency > topSlowest[2].latency {
+			topSlowest[2] = data
+		} else {
+			continue
+		}
+		// Insertion sort for up to 3 elements (descending by latency)
+		for n := len(topSlowest) - 1; n > 0 && topSlowest[n].latency > topSlowest[n-1].latency; n-- {
+			topSlowest[n], topSlowest[n-1] = topSlowest[n-1], topSlowest[n]
 		}
 	}
 
@@ -77,19 +76,19 @@ func (s *sweeper) collectStats() (stats, error) {
 	for ip, count := range freqMap {
 		counters = append(counters, ipCounter{ip: ip, count: count})
 	}
-	sort.Slice(counters, func(i, j int) bool {
-		return counters[i].count > counters[j].count
+	slices.SortFunc(counters, func(a, b ipCounter) int {
+		return cmp.Compare(b.count, a.count)
 	})
 
-	mostActiveIps := make([]string, 0, len(counters))
-	slowestIps := make([]string, 0, len(topSlowest))
-
-	for _, item := range counters {
-		mostActiveIps = append(mostActiveIps, item.ip)
+	topActiveLimit := min(len(counters), 3)
+	mostActiveIps := make([]string, 0, topActiveLimit)
+	for i := range topActiveLimit {
+		mostActiveIps = append(mostActiveIps, counters[i].ip)
 	}
 
+	slowestIps := make([]string, 0, len(topSlowest))
 	for _, item := range topSlowest {
-		slowestIps = append(mostActiveIps, item.ip)
+		slowestIps = append(slowestIps, item.ip)
 	}
 
 	return stats{

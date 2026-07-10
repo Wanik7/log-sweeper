@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -13,32 +12,47 @@ type logData struct {
 	latency    int
 }
 
-var (
-	ipRe      = regexp.MustCompile(`\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}`)
-	statusRe  = regexp.MustCompile(`\s(\d{3})\s`)
-	latencyRe = regexp.MustCompile(`\d+ms`)
-)
-
 func (ld *logData) collectData(log string) error {
+	// Format: [timestamp] LEVEL IP "METHOD PATH" STATUS LATENCYms
 
-	ip := ipRe.FindString(log)
-	if ip == "" {
+	// Extract IP: skip [timestamp] and LEVEL (3rd space-delimited token)
+	i := strings.IndexByte(log, ' ')
+	if i == -1 {
+		return errors.New("log data: invalid format")
+	}
+	j := strings.IndexByte(log[i+1:], ' ')
+	if j == -1 {
 		return errors.New("log data: could not find ip")
 	}
-
-	statusCode := statusRe.FindString(log)
-	if statusCode == "" {
-		return errors.New("log data: could not find status code")
+	ipStart := i + 1 + j + 1
+	k := strings.IndexByte(log[ipStart:], ' ')
+	if k == -1 {
+		return errors.New("log data: could not find ip")
 	}
+	ld.ip = log[ipStart : ipStart+k]
 
-	latencyStr := latencyRe.FindString(log)
-	if latencyStr == "" {
+	// Extract latency and status code from the end of the line:
+	// ... STATUS LATENCYms
+	lastSpace := strings.LastIndexByte(log, ' ')
+	if lastSpace == -1 {
 		return errors.New("log data: could not find latency")
 	}
+	latencyStr := strings.TrimSuffix(log[lastSpace+1:], "ms")
+	var err error
+	ld.latency, err = strconv.Atoi(latencyStr)
+	if err != nil {
+		return errors.New("log data: could not parse latency")
+	}
 
-	ld.ip = ip
-	ld.statusCode, _ = strconv.Atoi(statusCode)
-	ld.latency, _ = strconv.Atoi(strings.TrimSuffix(latencyStr, "ms"))
+	secondLastSpace := strings.LastIndexByte(log[:lastSpace], ' ')
+	if secondLastSpace == -1 {
+		return errors.New("log data: could not find status code")
+	}
+	ld.statusCode, err = strconv.Atoi(log[secondLastSpace+1 : lastSpace])
+	if err != nil {
+		return errors.New("log data: could not parse status code")
+	}
 
 	return nil
 }
+
