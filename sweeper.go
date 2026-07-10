@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -111,4 +112,18 @@ func (s *sweeper) collectStats() (stats, error) {
 		mostActiveIps: mostActiveIps,
 		slowestIps:    slowestIps,
 	}, nil
+}
+
+func (s *sweeper) jsonReport(resultData stats) error {
+	jsonFile, err := json.MarshalIndent(resultData, "", "  ")
+	if err != nil {
+		return fmt.Errorf("could not generate json report: %v", err)
+	}
+
+	err = os.WriteFile("report.json", jsonFile, 0644)
+	if err != nil {
+		return fmt.Errorf("could not write json file: %v", err)
+	}
+
+	return nil
 }

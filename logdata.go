@@ -37,4 +37,6 @@ func (ld *logData) collectData(log string) error {
 	ld.ip = ip
 	ld.statusCode, _ = strconv.Atoi(statusCode)
 	ld.latency = latency
+
+	return nil
 }
